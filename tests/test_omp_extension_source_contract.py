@@ -25,7 +25,6 @@ def test_omp_extension_contains_required_bridge_contract() -> None:
     required = (
         "OMP Slopgate Extension",
         'import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent"',
-        'from "@oh-my-pi/pi-tui"',
         "export default function slopgateOmpExtension(pi: ExtensionAPI)",
         'pi.registerMessageRenderer("slopgate-event"',
         'pi.registerCommand("slopgate-context"',
@@ -72,8 +71,12 @@ def test_omp_extension_placeholder_substitution_smoke() -> None:
     source = omp_extension_source()
     invocation = ["/tmp/slopgate-python", "-m", "slopgate"]
     rendered = source.replace('["__SLOPGATE_BIN__"]', json.dumps(invocation))
-    assert "__SLOPGATE_BIN__" not in rendered, "renderer must replace the argv placeholder"
-    assert json.dumps(invocation) in rendered, "renderer must preserve the complete invocation argv"
+    assert "__SLOPGATE_BIN__" not in rendered, (
+        "renderer must replace the argv placeholder"
+    )
+    assert json.dumps(invocation) in rendered, (
+        "renderer must preserve the complete invocation argv"
+    )
 
 
 def test_omp_runtime_compile_command_is_exact() -> None:

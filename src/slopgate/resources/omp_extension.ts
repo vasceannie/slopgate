@@ -14,11 +14,12 @@ import { dirname, isAbsolute, join, relative, resolve as resolvePath } from "nod
 import process from "node:process"
 import { fileURLToPath } from "node:url"
 
+import { stringWidth, wrapAnsi } from "bun"
+
 import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent"
 import type { ExtensionContext } from "@oh-my-pi/pi-coding-agent"
 import type { ToolResultEvent, ToolResultEventResult } from "@oh-my-pi/pi-coding-agent"
 import { resolveToCwd } from "@oh-my-pi/pi-coding-agent/tools/path-utils"
-import { Box, Text } from "@oh-my-pi/pi-tui"
 
 type JsonRecord = Record<string, unknown>
 
@@ -712,9 +713,21 @@ export default function slopgateOmpExtension(pi: ExtensionAPI): void {
     const summary = stringValue(details, "summary") || "Slopgate context captured."
     const state = stringValue(details, "state") || "context"
     const title = theme.bold(theme.fg(state === "blocked" ? "error" : "warning", `Slopgate · ${state}`))
-    const box = new Box(1, 0, (text) => theme.bg("customMessageBg", text))
-    box.addChild(new Text(options.expanded ? `${title}\n${summary}` : `${title} ${summary}`, 0, 0))
-    return box
+    const text = options.expanded ? `${title}\n${summary}` : `${title} ${summary}`
+    // OMP 19.2+ accepts row renderers; older hosts also require invalidate().
+    return {
+      render(width: number): string[] {
+        if (width <= 0) return []
+        const padding = width > 3 ? " " : ""
+        const contentWidth = width - 2 * padding.length
+        return wrapAnsi(text, contentWidth, { hard: true }).split("\n").map((row) => {
+          const rowWidth = stringWidth(row)
+          const line = rowWidth <= contentWidth ? row + " ".repeat(contentWidth - rowWidth) : " ".repeat(contentWidth)
+          return theme.bg("customMessageBg", `${padding}${line}${padding}`)
+        })
+      },
+      invalidate(): void {}, // No cached layout.
+    }
   })
 
   pi.registerCommand("slopgate-context", {
