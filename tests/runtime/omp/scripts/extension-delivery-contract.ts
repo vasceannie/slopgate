@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { getThemeByName } from "@oh-my-pi/pi-coding-agent/modes/theme/theme";
 
 import { createRuntimeHarness, type RuntimeHarness } from "./runtime-harness.ts";
 import {
@@ -81,6 +82,27 @@ export function registerExtensionDeliveryContractTests(): void {
 
 		afterAll(() => {
 			clearRuntimeEnvironment();
+		});
+
+		test.each([
+			{ expanded: false, width: 22, rows: ["Slopgate · blocked", "Explain the block."] },
+			{ expanded: false, width: 40, rows: ["Slopgate · blocked Explain the block."] },
+			{ expanded: true, width: 40, rows: ["Slopgate · blocked", "Explain the block."] },
+		])("renders recorded Slopgate messages at $width columns (expanded=$expanded)", async ({ expanded, width, rows }) => {
+			const renderer = requireHarness(harness).runner.getMessageRenderer("slopgate-event");
+			const theme = await getThemeByName("dark");
+			if (!renderer || !theme) throw new DeliveryHarnessStateError();
+			const message = {
+				role: "custom" as const,
+				customType: "slopgate-event",
+				content: "Recorded event",
+				details: { state: "blocked", summary: "Explain the block." },
+				display: true,
+				timestamp: 0,
+			};
+			const rendered = renderer(message, { expanded }, theme)?.render(width);
+			expect(rendered?.map(row => [Bun.stringWidth(row), Bun.stripANSI(row).trim()]))
+				.toEqual(rows.map(row => [width, row]));
 		});
 
 		test("two prompts each produce exactly one system-prompt block and no custom message", async () => {
