@@ -9,17 +9,6 @@
       "args": [
         "mcp"
       ]
-    },
-    "serena": {
-      "command": "oma",
-      "args": [
-        "bridge",
-        "--context",
-        "oma"
-      ],
-      "env": {
-        "SERENA_LOG_LEVEL": "info"
-      }
     }
   }
 }
