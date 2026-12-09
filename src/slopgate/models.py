@@ -126,6 +126,7 @@ class RuntimeConfig:
     python_import_fanout_limit: int = int(
         RUNTIME_POLICY_DEFAULTS["import_fanout_limit"]
     )
+    skill_authoring_enabled: bool = False
     # Global skip / per-repo exception support
     skip_paths: list[str] = field(default_factory=list)
     skip_if_file_exists: list[str] = field(

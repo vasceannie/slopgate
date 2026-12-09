@@ -17,7 +17,8 @@ from slopgate.constants import (
 )
 from slopgate.adapters import get_adapter
 from slopgate.adapters.opencode_projection import unresolved_opencode_projection_finding
-from slopgate.context import HookContext, build_context
+from .projection_trust import build_trusted_context
+from slopgate.context import HookContext
 from slopgate.lint._helpers import (
     reset_request_analysis_cache,
     reset_request_timing,
@@ -268,7 +269,7 @@ def _evaluate_payload_inner(
     )
     normalization_context_start = monotonic()
     adapter = get_adapter(adapter_platform)
-    ctx = build_context(adapter.normalize_payload(payload_dict))
+    ctx = build_trusted_context(adapter, adapter_platform, payload_dict)
     metadata = evaluation_metadata(ctx, trace_platform)
     normalization_context_ms = int((monotonic() - normalization_context_start) * 1000)
     trace_event_ms = write_start_trace(ctx, metadata)

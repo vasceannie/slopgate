@@ -12,6 +12,7 @@ from slopgate.cli.commands import (
 )
 from slopgate.constants import METADATA_PATH
 
+
 def _add_config_parsers(sub: SubparserRegistry) -> None:
     """Register configuration management commands."""
     config_parser = sub.add_parser("config", help="Configuration management")
@@ -34,7 +35,7 @@ def _add_config_parsers(sub: SubparserRegistry) -> None:
     _add_command_parser(
         config_sub,
         "allow-skill-directories",
-        help_text="Allow .claude/skills/ while preserving other protected paths",
+        help_text="Enable safe project skill authoring without removing protected paths",
         func=cmd_config_allow_skill_directories,
     )
     _add_command_parser(

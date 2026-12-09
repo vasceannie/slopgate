@@ -1,52 +1,42 @@
-"""Tests for the Claude skill-directory configuration migration."""
+"""Tests for the safe skill-authoring configuration migration."""
 
 from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Mapping
-from pathlib import Path
-
-import pytest
 
 from slopgate.cli.commands import cmd_config_allow_skill_directories
+from tests.skill_authoring.harness import ConfigHarness
 
 
-def _run_config_migration(
-    config_path: Path,
-    original: Mapping[str, object],
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[int, dict[str, object], list[Path]]:
-    config_path.write_text(json.dumps(original), encoding="utf-8")
-    monkeypatch.setenv("SLOPGATE_CONFIG", str(config_path))
-    exit_code = cmd_config_allow_skill_directories(argparse.Namespace())
-    updated = json.loads(config_path.read_text(encoding="utf-8"))
-    backups = sorted(config_path.parent.glob("config.json.slopgate-bak-*"))
-    return exit_code, updated, backups
+_ORIGINAL: dict[str, object] = {
+    "protected_paths": [".claude/", ".claude/skills/", ".claude/hooks/", "Makefile"],
+    "custom": {"enabled": True},
+}
 
 
-def test_allow_skill_directories_preserves_config_and_backs_up(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    config_path = tmp_path / "config.json"
-    original = {
-        "protected_paths": [
-            ".claude/",
-            ".claude/skills/",
-            ".claude/hooks/",
-            "Makefile",
-        ],
-        "custom": {"enabled": True},
-    }
-    exit_code, updated, backups = _run_config_migration(
-        config_path, original, monkeypatch
-    )
-    assert exit_code == 0, "Configuration migration should succeed"
-    assert updated == {
-        "protected_paths": [".claude/hooks/", "Makefile"],
-        "custom": {"enabled": True},
-    }, "Only the broad Claude skill protections should be removed"
+def test_allow_skill_directories_keeps_protections(config_file: ConfigHarness) -> None:
+    assert config_file.run(_ORIGINAL) == 0, "Configuration migration should succeed"
+    assert config_file.document() == {
+        **_ORIGINAL,
+        "skill_authoring": {"enabled": True},
+    }, "Protections stay; only the opt-in is added"
+
+
+def test_allow_skill_directories_backs_up_original(config_file: ConfigHarness) -> None:
+    config_file.run(_ORIGINAL)
+    backups = config_file.backups()
     assert len(backups) == 1, "The original config should be backed up"
-    assert json.loads(backups[0].read_text(encoding="utf-8")) == original, (
+    assert json.loads(backups[0].read_text(encoding="utf-8")) == _ORIGINAL, (
         "The backup should contain the complete original config"
     )
+
+
+def test_allow_skill_directories_rerun_writes_no_backup(
+    config_file: ConfigHarness,
+) -> None:
+    config_file.run(_ORIGINAL)
+    assert cmd_config_allow_skill_directories(argparse.Namespace()) == 0, (
+        "A rerun succeeds"
+    )
+    assert len(config_file.backups()) == 1, "An idempotent rerun writes no new backup"

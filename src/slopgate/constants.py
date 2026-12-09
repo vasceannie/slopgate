@@ -35,6 +35,7 @@ PATCH_BLOB_KEYS = ("patch", "patchText", "patch_text")
 WORKTREE_KEY = "worktree"
 VERSION_SUBCOMMAND: Final = "version"
 BASH_TOOL_LOWER = "bash"
+WRITE_OPERATION = "write"
 REPLACE = "replace"
 SESSION_ID = "session_id"
 SESSION_ID_CAMEL = "sessionId"
