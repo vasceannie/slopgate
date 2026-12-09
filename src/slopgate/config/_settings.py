@@ -221,6 +221,28 @@ def _async_job_settings(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ExceptionSettings:
+    skip_paths: list[str]
+    skip_if_file_exists: list[str]
+    skill_authoring_enabled: bool
+
+
+def _exception_settings(raw: dict[str, object]) -> _ExceptionSettings:
+    """Parse skip rules and the global-only safe skill authoring opt-in.
+
+    Only the global JSON can grant skill authoring, and only with literal true.
+    """
+    skill_authoring = object_dict(raw.get("skill_authoring", {}))
+    return _ExceptionSettings(
+        skip_paths=string_list(raw.get("skip_paths", [])),
+        skip_if_file_exists=string_list(
+            raw.get("skip_if_file_exists", list(DISABLE_SENTINELS))
+        ),
+        skill_authoring_enabled=skill_authoring.get("enabled") is True,
+    )
+
+
 def merge_config(
     actual_root: Path,
     raw: dict[str, object],
@@ -231,7 +253,7 @@ def merge_config(
     hook_guidance = _hook_guidance_settings(raw, repo_settings)
     async_jobs = _async_job_settings(raw, repo_settings)
     python_runtime = python_runtime_settings(raw, repo_settings.thresholds)
-
+    exceptions = _exception_settings(raw)
     return RuntimeConfig(
         root=actual_root,
         repo_root=repo_root,
@@ -262,10 +284,9 @@ def merge_config(
         python_feature_envy_threshold=python_runtime.feature_envy_threshold,
         python_feature_envy_min_accesses=python_runtime.feature_envy_min_accesses,
         python_import_fanout_limit=python_runtime.import_fanout_limit,
-        skip_paths=string_list(raw.get("skip_paths", [])),
-        skip_if_file_exists=string_list(
-            raw.get("skip_if_file_exists", list(DISABLE_SENTINELS))
-        ),
+        skill_authoring_enabled=exceptions.skill_authoring_enabled,
+        skip_paths=exceptions.skip_paths,
+        skip_if_file_exists=exceptions.skip_if_file_exists,
         disabled_rules=repo_settings.disabled_rules,
         severity_overrides=repo_settings.severity_overrides,
         enabled_rules=_enabled_rule_settings(raw, repo_settings),

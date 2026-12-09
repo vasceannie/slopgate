@@ -29,6 +29,8 @@ def _make_ctx(
     ctx.tool_name = tool_name
     ctx.candidate_paths = candidate_paths or []
     ctx.shell_command = shell_command
+    ctx.bash_command = shell_command or ""
+    ctx.config.skill_authoring_enabled = False
     ctx.config.protected_paths = protected_paths or []
     ctx.config.prompt_context_files = []
     ctx.config.enabled_rules = {}

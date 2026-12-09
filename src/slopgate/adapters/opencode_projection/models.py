@@ -22,6 +22,9 @@ ProjectionReason: TypeAlias = Literal[
 ]
 SnapshotStatus: TypeAlias = Literal["invalid", "missing", "stale"]
 PatchOperation: TypeAlias = Literal["add", "update", "delete"]
+OPERATION_ADD: Final = "add"
+OPERATION_UPDATE: Final = "update"
+OPERATION_DELETE: Final = "delete"
 UNRESOLVED_PROJECTION_MESSAGES: Final[dict[str, str]] = {
     "invalid": "OpenCode mutation projection is invalid; refusing execution.",
     "stale": "OpenCode mutation projection is stale; refusing execution.",

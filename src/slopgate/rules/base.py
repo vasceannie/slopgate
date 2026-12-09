@@ -15,6 +15,9 @@ class Rule(ABC):
     title: str = ""
     events: tuple[str, ...] = ()
     enabled: bool
+    # False for operator-owned guards: no disable switch, event filter, surface
+    # action, or severity override from configuration applies to them.
+    disableable: bool = True
 
     def __init__(self, enabled: bool = True) -> None:
         self.enabled = enabled

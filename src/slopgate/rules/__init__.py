@@ -65,6 +65,7 @@ from slopgate.rules.common import (
     SensitiveDataRule,
     SystemProtectionRule,
 )
+from slopgate.rules.common.skill_authoring.guard import OperatorConfigGuardRule
 from slopgate.rules.regex_rule import RegexRule
 from slopgate.rules.default_swallow_rule import (
     DEFAULT_SWALLOW_RULE_ID,
@@ -223,6 +224,7 @@ def _build_python_ast_rules(ctx: HookContext) -> list[Rule]:
 
 def build_always_on_rules(ctx: HookContext) -> list[Rule]:
     rules: list[Rule] = [
+        OperatorConfigGuardRule(),
         ProtectedPathsRule(),
         SensitiveDataRule(),
         SystemProtectionRule(),

@@ -12,6 +12,7 @@ from ._shell_paths import (
     shell_redirection_paths,
     shell_token_path_candidates,
 )
+from ._sed import sed_effects, sed_is_read_only
 from ._shell_script_writes import script_api_write_paths
 
 
@@ -26,6 +27,7 @@ _MUTATING_SHELL_VERBS = frozenset(
         "chown",
         "cp",
         "install",
+        "ln",
         "mkdir",
         "mv",
         "rm",
@@ -177,18 +179,6 @@ def _has_unsafe_shell_redirection(command: str) -> bool:
     return False
 
 
-def _is_readonly_sed_command(command: str) -> bool:
-    """Return True for sed -n print-only inspection, not in-place transforms."""
-    lowered = command.lower()
-    if not command_has_word(lowered, "sed"):
-        return False
-    if "sed -i" in lowered:
-        return False
-    if _has_unsafe_shell_redirection(lowered):
-        return False
-    return bool(re.search(r"(?:^|\s)-n(?:\s|$)", lowered))
-
-
 def _rtk_subcommand(tokens: list[str], executable_index: int) -> str:
     for token in tokens[executable_index + 1 :]:
         cleaned = token.strip("\"'").lower()
@@ -280,8 +270,9 @@ def _has_mutating_shell_command_substitution(command: str) -> bool:
 
 
 def _is_safe_read_executable_name(name: str, command: str) -> bool:
+    # Unsafe redirections were already rejected via is_mutating_shell_command.
     if name == "sed":
-        return _is_readonly_sed_command(command)
+        return sed_is_read_only(shell_tokens(command))
     return name in _READ_ONLY_SHELL_VERBS or name in _RTK_SAFE_READ_SUBCOMMANDS
 
 
@@ -322,6 +313,12 @@ def is_safe_read_shell_command(
 
 def script_write_paths(command: str) -> list[str]:
     seen = script_api_write_paths(command)
+    sed = sed_effects(shell_tokens(command))
+    for path_value in [
+        *sed.write_paths,
+        *(path for line in sed.commands for path in shell_command_paths(line)),
+    ]:
+        append_unique_shell_path(seen, path_value)
     for match in _EMBEDDED_COMMAND_RE.finditer(command):
         embedded = match.group(1)
         if not is_mutating_shell_command(embedded):

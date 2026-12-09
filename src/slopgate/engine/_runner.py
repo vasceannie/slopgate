@@ -47,7 +47,7 @@ def _apply_severity_overrides(
 
 def _hook_surface_allows_event(rule: Rule, ctx: HookContext) -> bool:
     surface = ctx.config.rule_surfaces.get(rule.rule_id)
-    events = surface.hook.events if surface is not None else ()
+    events = surface.hook.events if surface is not None and rule.disableable else ()
     allowed = not events or ctx.event_name in events
     debug(
         "Evaluated configured hook event surface",
@@ -60,6 +60,8 @@ def _hook_surface_allows_event(rule: Rule, ctx: HookContext) -> bool:
 
 
 def _hook_surface_enabled(rule: Rule, ctx: HookContext) -> bool:
+    if not rule.disableable:
+        return True
     surface = ctx.config.rule_surfaces.get(rule.rule_id)
     if surface is not None and surface.hook.enabled is not None:
         return surface.hook.enabled
@@ -177,8 +179,9 @@ def _run_rule(
         elapsed_ms = round((monotonic() - start) * 1000.0, 3)
         if not result:
             return
-        _apply_hook_surface_action(ctx, result)
-        _apply_severity_overrides(result, ctx.config.severity_overrides)
+        if rule.disableable:
+            _apply_hook_surface_action(ctx, result)
+            _apply_severity_overrides(result, ctx.config.severity_overrides)
         acc.findings.extend(result)
         _trace_findings(ctx, platform, result, elapsed_ms)
     except Exception as exc:
@@ -273,7 +276,10 @@ def _strict_context(ctx: HookContext) -> HookContext:
             Path(target.path), ctx.config.skip_paths, base_dir=ctx.cwd
         )
     ]
-    if candidate_paths == ctx.candidate_paths and content_targets == ctx.content_targets:
+    if (
+        candidate_paths == ctx.candidate_paths
+        and content_targets == ctx.content_targets
+    ):
         return ctx
 
     languages = {
@@ -323,7 +329,7 @@ def run_rules(
 
     for rule, rule_ctx in rules:
         if (
-            rule.rule_id not in disabled
+            (rule.rule_id not in disabled or not rule.disableable)
             and _hook_surface_enabled(rule, rule_ctx)
             and rule.supports(rule_ctx.event_name)
             and _hook_surface_allows_event(rule, rule_ctx)

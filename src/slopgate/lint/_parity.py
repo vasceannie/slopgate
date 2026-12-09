@@ -87,6 +87,7 @@ HOOK_RULE_CATEGORIES: dict[ParityCategory, frozenset[str]] = {
             "FE-LINTER-001",
             "FE-LINTER-002",
             "BUILTIN-PROTECTED-PATHS",
+            "BUILTIN-OPERATOR-CONFIG-GUARD",
             "GLOBAL-BUILTIN-HOOK-INFRA-EXEC",
             "GLOBAL-BUILTIN-SENSITIVE-DATA",
             "GLOBAL-BUILTIN-SYSTEM-PROTECTION",

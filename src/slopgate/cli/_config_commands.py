@@ -9,7 +9,8 @@ from pathlib import Path
 from slopgate._types import is_object_dict, object_list
 
 
-_CLAUDE_SKILL_PROTECTED_PATHS = frozenset({".claude/", ".claude/skills/"})
+_SKILL_AUTHORING_KEY = "skill_authoring"
+_CLAUDE_SKILL_PROTECTED_PATHS = (".claude/", ".claude/skills/")
 
 
 def _bool_arg(args: argparse.Namespace, name: str, default: bool = False) -> bool:
@@ -55,6 +56,7 @@ def cmd_config_show(_args: argparse.Namespace) -> int:
                 "regex_rules_count": len(config.regex_rules),
                 "python_ast_enabled": config.python_ast_enabled,
                 "protected_paths": config.protected_paths,
+                "skill_authoring": {"enabled": config.skill_authoring_enabled},
                 "skip_paths": config.skip_paths,
             },
             indent=2,
@@ -103,22 +105,56 @@ def _read_config_document(config_path: Path) -> dict[str, object] | None:
     return raw_config
 
 
-def _remove_claude_skill_protections(config: dict[str, object]) -> bool | None:
-    protected_value = config.get("protected_paths")
-    if protected_value is None:
-        return False
+def _bundled_protected_paths() -> object:
+    """The protected paths ``slopgate config init`` would have written.
+
+    Returned raw so the caller validates it exactly like a user's list.
+    """
+    from slopgate.resources import resource_path
+
+    defaults: object = json.loads(
+        resource_path("defaults.json").read_text(encoding="utf-8")
+    )
+    return defaults.get("protected_paths") if is_object_dict(defaults) else None
+
+
+def _ensure_skill_authoring(config: dict[str, object]) -> bool | None:
+    """Keep Claude protections intact and enable safe skill authoring.
+
+    A document without ``protected_paths`` starts from the bundled list, so
+    the opt-in never leaves a config protecting only the Claude entries.
+    Returns True when ``config`` changed, False when already enabled, and None
+    after reporting an invalid document.
+    """
+    seeded = "protected_paths" not in config
+    protected_value = (
+        _bundled_protected_paths() if seeded else config["protected_paths"]
+    )
     protected_paths: list[str] = []
     for value in object_list(protected_value):
         if not isinstance(value, str):
             print("protected_paths must contain only strings", file=sys.stderr)
             return None
         protected_paths.append(value)
-    updated_paths = [
-        path for path in protected_paths if path not in _CLAUDE_SKILL_PROTECTED_PATHS
+    if not isinstance(protected_value, list):
+        print("protected_paths must be a list of strings", file=sys.stderr)
+        return None
+    section_value = config.get(_SKILL_AUTHORING_KEY)
+    if _SKILL_AUTHORING_KEY in config and not is_object_dict(section_value):
+        print(f"{_SKILL_AUTHORING_KEY} must be an object", file=sys.stderr)
+        return None
+    section: dict[str, object] = (
+        dict(section_value) if is_object_dict(section_value) else {}
+    )
+    missing = [
+        path for path in _CLAUDE_SKILL_PROTECTED_PATHS if path not in protected_paths
     ]
-    if updated_paths == protected_paths:
+    already_enabled = section.get("enabled") is True
+    if not seeded and not missing and already_enabled:
         return False
-    config["protected_paths"] = updated_paths
+    config["protected_paths"] = [*protected_paths, *missing]
+    section["enabled"] = True
+    config[_SKILL_AUTHORING_KEY] = section
     return True
 
 
@@ -137,25 +173,33 @@ def _write_config_document(config_path: Path, config: dict[str, object]) -> int:
 
 
 def cmd_config_allow_skill_directories(_args: argparse.Namespace) -> int:
-    """Allow Claude skill directories in the active configuration."""
+    """Enable safe project skill authoring without removing protected paths."""
     from slopgate.config import resolve_config_path
+    from slopgate.resources import resource_path
 
     config_path = resolve_config_path()
     if not config_path.exists():
         print(f"Config file not found: {config_path}", file=sys.stderr)
         return 1
+    if config_path.resolve() == resource_path("defaults.json").resolve():
+        print(
+            "The active config is the bundled default; run `slopgate config init` "
+            "to create your own config first.",
+            file=sys.stderr,
+        )
+        return 1
     config = _read_config_document(config_path)
     if config is None:
         return 1
-    changed = _remove_claude_skill_protections(config)
+    changed = _ensure_skill_authoring(config)
     if changed is None:
         return 1
     if not changed:
-        print(f"Claude skill directories already allowed in {config_path}")
+        print(f"Safe project skill authoring already enabled in {config_path}")
         return 0
     if _write_config_document(config_path, config) != 0:
         return 1
-    print(f"Allowed Claude skill directories in {config_path}")
+    print(f"Enabled safe project skill authoring in {config_path}")
     return 0
 
 

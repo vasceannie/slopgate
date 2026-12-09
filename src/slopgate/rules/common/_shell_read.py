@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing_extensions import override
 from slopgate.constants import (
+    ASK,
     DENY,
     PERMISSION_REQUEST,
     PRE_TOOL_USE,
@@ -18,53 +19,22 @@ from slopgate.util.path_filters import is_third_party_or_virtualenv_path
 from slopgate.util.payloads import (
     is_read_only_tool_use,
     is_shell_tool,
-    path_matches_glob,
+    sed_effects,
 )
 
 from ._shell_safe_read import is_safe_read_shell_command, shell_tokens
+from .protected_match import path_matches_any
+from .skill_authoring import assess_skill_authoring
 
 if TYPE_CHECKING:
     from slopgate.context import HookContext
 
 GIT_NO_VERIFY_SHORTCUT = "-n (shorthand for --no-verify)"
-
-
-def _is_broad_claude_dir_pattern(pattern: str) -> bool:
-    normalized_pattern = pattern.strip().lower().replace("\\", "/")
-    return normalized_pattern in {".claude/", "*/.claude/"}
-
-
-def _normalize_claude_candidate_path(path_value: str) -> str:
-    normalized_path = path_value.lower().replace("\\", "/")
-    while normalized_path.startswith("./"):
-        normalized_path = normalized_path[2:]
-    return f"/{normalized_path.lstrip('/')}"
-
-
-def _is_claude_worktree_path(path_value: str) -> bool:
-    return "/.claude/worktrees/" in _normalize_claude_candidate_path(path_value)
-
-
-def _is_claude_plan_markdown_path(path_value: str) -> bool:
-    marker = "/.claude/plans/"
-    normalized_path = _normalize_claude_candidate_path(path_value)
-    if marker not in normalized_path:
-        return False
-    plan_name = normalized_path.rsplit(marker, 1)[1]
-    return bool(plan_name) and "/" not in plan_name and plan_name.endswith(".md")
-
-
-def path_matches_any(path_value: str, patterns: list[str]) -> str | None:
-    for pattern in patterns:
-        if not path_matches_glob(path_value, pattern):
-            continue
-        if _is_broad_claude_dir_pattern(pattern) and (
-            _is_claude_worktree_path(path_value)
-            or _is_claude_plan_markdown_path(path_value)
-        ):
-            continue
-        return pattern
-    return None
+SED_EXECUTION_MESSAGE = (
+    "sed runs a shell command here (`e` or the `s///e` flag), so its file effects "
+    "cannot be checked against protected paths. Approve it in the host prompt if "
+    "offered, or use a command whose targets are explicit."
+)
 
 
 MUTATION_GATED_CONTEXT_HEADINGS: tuple[str, ...] = ("## Before Stopping",)
@@ -249,9 +219,10 @@ def _is_sed_transform(tool_name: str | None, bash_command: str | None) -> bool:
 def find_matched_protected_path(
     candidate_paths: list[str],
     patterns: list[str],
+    skill_exempt: frozenset[str] = frozenset(),
 ) -> str | None:
     for path_value in candidate_paths:
-        if path_matches_any(path_value, patterns):
+        if path_matches_any(path_value, patterns, skill_exempt):
             return path_value
     return None
 
@@ -276,6 +247,33 @@ def _protected_path_decision(matched_path: str) -> str:
     return DENY
 
 
+def _drop_permission_request_reviews(
+    ctx: "HookContext", findings: Sequence[RuleFinding]
+) -> list[RuleFinding]:
+    """Review findings abstain on PermissionRequest so the native prompt proceeds."""
+    if ctx.event_name != PERMISSION_REQUEST:
+        return list(findings)
+    return [finding for finding in findings if finding.decision != ASK]
+
+
+def _sed_execution_findings(ctx: "HookContext", rule: Rule) -> list[RuleFinding]:
+    """Fail closed when sed runs commands whose file effects cannot be read."""
+    command = ctx.shell_command
+    if not command or not is_shell_tool(ctx.tool_name):
+        return []
+    if not sed_effects(shell_tokens(command)).executes:
+        return []
+    return [
+        RuleFinding(
+            rule_id=rule.rule_id,
+            title=rule.title,
+            severity=Severity.HIGH,
+            decision=ASK,
+            message=SED_EXECUTION_MESSAGE,
+        )
+    ]
+
+
 class ProtectedPathsRule(Rule):
     rule_id: str = "BUILTIN-PROTECTED-PATHS"
     title: str = "Protected paths"
@@ -285,17 +283,29 @@ class ProtectedPathsRule(Rule):
     def evaluate(self, ctx: "HookContext") -> list[RuleFinding]:
         if not is_rule_enabled(ctx, self.rule_id):
             return []
+        if is_read_only_tool_use(ctx):
+            return []
+        assessment = assess_skill_authoring(ctx)
+        reviews = [*assessment.findings, *_sed_execution_findings(ctx, self)]
+        return [
+            *_drop_permission_request_reviews(ctx, reviews),
+            *self._protected_findings(ctx, assessment.exempt_paths),
+        ]
+
+    def _protected_findings(
+        self, ctx: "HookContext", skill_exempt: frozenset[str]
+    ) -> list[RuleFinding]:
         patterns = ctx.config.protected_paths
         if not patterns:
-            return []
-        if is_read_only_tool_use(ctx):
             return []
         if not ctx.mutating and not _is_sed_transform(
             ctx.tool_name,
             ctx.shell_command,
         ):
             return []
-        matched_path = find_matched_protected_path(ctx.candidate_paths, patterns)
+        matched_path = find_matched_protected_path(
+            ctx.candidate_paths, patterns, skill_exempt
+        )
         if matched_path is None:
             return []
         if is_safe_bash_read(ctx.tool_name, ctx.shell_command):
@@ -305,6 +315,9 @@ class ProtectedPathsRule(Rule):
             ctx.shell_command,
         ):
             return []
+        return [self._finding_for(matched_path)]
+
+    def _finding_for(self, matched_path: str) -> RuleFinding:
         decision = _protected_path_decision(matched_path)
         message = (
             f"Protected path matched: {matched_path}. "
@@ -317,13 +330,11 @@ class ProtectedPathsRule(Rule):
                 f"approval or move the check into config.json."
             )
         )
-        return [
-            RuleFinding(
-                rule_id=self.rule_id,
-                title=self.title,
-                severity=Severity.HIGH,
-                decision=decision,
-                message=message,
-                metadata={METADATA_PATH: matched_path},
-            )
-        ]
+        return RuleFinding(
+            rule_id=self.rule_id,
+            title=self.title,
+            severity=Severity.HIGH,
+            decision=decision,
+            message=message,
+            metadata={METADATA_PATH: matched_path},
+        )

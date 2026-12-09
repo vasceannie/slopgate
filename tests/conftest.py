@@ -14,9 +14,16 @@ from slopgate.engine import evaluate_payload
 from slopgate.models import EngineResult
 from tests.native.environment import isolate_native_data_dirs
 from tests.native.hosts import FakeHosts, install_fake_hosts
+from tests.skill_authoring.harness import ConfigHarness
 
 BUNDLE_ROOT = Path(__file__).resolve().parents[1]
-__all__ = ["_slopgate_env", "native_data_dirs", "native_hosts", "reset_lint_config"]
+__all__ = [
+    "_slopgate_env",
+    "config_file",
+    "native_data_dirs",
+    "native_hosts",
+    "reset_lint_config",
+]
 
 
 @pytest.fixture
@@ -34,6 +41,12 @@ def native_hosts(
     """Isolated native managers, requested explicitly and never autouse."""
     _ = native_data_dirs
     return install_fake_hosts(monkeypatch, tmp_path)
+
+
+@pytest.fixture
+def config_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ConfigHarness:
+    """A throwaway global config selected through ``SLOPGATE_CONFIG``."""
+    return ConfigHarness(tmp_path / "config.json", monkeypatch)
 
 
 _RESOURCES = BUNDLE_ROOT / "src" / "slopgate" / "resources"

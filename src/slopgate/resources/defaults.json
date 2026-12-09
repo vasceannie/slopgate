@@ -32,6 +32,9 @@
     "src/test/code-quality.test.ts",
     "src/slopgate/rules/python_ast/_staging/"
   ],
+  "skill_authoring": {
+    "enabled": false
+  },
   "sensitive_path_patterns": [
     "/.env",
     "/.env.local",

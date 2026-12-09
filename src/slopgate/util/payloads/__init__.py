@@ -23,6 +23,7 @@ from ._intent import (
 )
 from ._patches import extract_added_patch_content, parse_patch_candidate_paths
 from ._payload import HookPayload
+from ._sed import sed_effects
 from ._shell import (
     FIND_MUTATING_ACTIONS,
     command_has_word,
@@ -77,6 +78,7 @@ __all__ = [
     "parse_patch_candidate_paths",
     "path_matches_glob",
     "platform_event_name",
+    "sed_effects",
     "script_write_paths",
     "multi_edit_content_targets",
     "patch_content_targets",
